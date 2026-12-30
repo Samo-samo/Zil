@@ -106,9 +106,15 @@
                             <option value="30" data-i18n="settings.interval.o30">Every 30 minutes</option>
                             <option value="60" data-i18n="settings.interval.o60">Every hour</option>
                             <option value="120" data-i18n="settings.interval.o120">Every 2 hours</option>
+                            <option value="custom" data-i18n="settings.interval.custom">Custom…</option>
+                            <option value="manual" data-i18n="settings.interval.manual">Manual (no auto-check)</option>
                         </select>
                         <svg class="select-arrow" xmlns="http://w3.org" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
                     </div>
+                </div>
+                <div class="flex setting-row sub-group" id="checkCustomRow" hidden>
+                    <label for="checkCustomMin" data-i18n="settings.interval.customMinutes">Custom interval (minutes)</label>
+                    <input type="number" id="checkCustomMin" class="interval-custom-input" min="1" max="1440" step="1" inputmode="numeric" data-i18n-placeholder="settings.interval.customPlaceholder" placeholder="e.g. 45">
                 </div>
                 <div class="flex setting-row">
                     <label for="liveMode" data-i18n="settings.live.label">Live detection</label>
@@ -129,9 +135,15 @@
                             <option value="30" data-i18n="settings.interval.o30">Every 30 minutes</option>
                             <option value="60" data-i18n="settings.interval.o60">Every hour</option>
                             <option value="120" data-i18n="settings.interval.o120">Every 2 hours</option>
+                            <option value="custom" data-i18n="settings.interval.custom">Custom…</option>
+                            <option value="manual" data-i18n="settings.interval.manual">Manual (no auto-check)</option>
                         </select>
                         <svg class="select-arrow" xmlns="http://w3.org" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 12 15 18 9"></polyline></svg>
                     </div>
+                </div>
+                <div class="flex setting-row sub-group" id="liveCustomRow" hidden>
+                    <label for="liveCustomMin" data-i18n="settings.interval.customMinutes">Custom interval (minutes)</label>
+                    <input type="number" id="liveCustomMin" class="interval-custom-input" min="1" max="1440" step="1" inputmode="numeric" data-i18n-placeholder="settings.interval.customPlaceholder" placeholder="e.g. 45">
                 </div>
             </div>
         </details>

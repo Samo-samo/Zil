@@ -90,6 +90,45 @@ export function effectiveMode(ch, globalMode, quietActive = false) {
   return base;
 }
 
+// Check intervals: preset minutes, 'manual' (0 = no auto-check, manual
+// refresh only) or 'custom' (user-entered minutes). Mode is persisted
+// alongside the effective minutes so a custom value that happens to equal
+// a preset still round-trips as custom in the UI.
+export const PRESET_INTERVAL_MINUTES = [15, 30, 60, 120];
+export const CUSTOM_INTERVAL_MIN_MINUTES = 1;
+export const CUSTOM_INTERVAL_MAX_MINUTES = 1440;
+
+export function clampCustomIntervalMin(value, fallback = 15) {
+  const fb = Number.isFinite(Math.round(Number(fallback)))
+    ? Math.min(CUSTOM_INTERVAL_MAX_MINUTES, Math.max(CUSTOM_INTERVAL_MIN_MINUTES, Math.round(Number(fallback))))
+    : 15;
+  if (value === null || value === undefined || (typeof value === 'string' && value.trim() === '')) return fb;
+  const n = Math.round(Number(value));
+  if (!Number.isFinite(n)) return fb;
+  return Math.min(CUSTOM_INTERVAL_MAX_MINUTES, Math.max(CUSTOM_INTERVAL_MIN_MINUTES, n));
+}
+
+export function normalizeIntervalSettings(minValue, modeValue, fallbackMin = 15) {
+  const fallback = PRESET_INTERVAL_MINUTES.includes(fallbackMin) ? fallbackMin : 15;
+  if (modeValue === 'manual') return { mode: 'manual', intervalMin: 0 };
+  if (modeValue === 'custom') return { mode: 'custom', intervalMin: clampCustomIntervalMin(minValue, fallback) };
+  if (modeValue === 'preset') {
+    return { mode: 'preset', intervalMin: PRESET_INTERVAL_MINUTES.includes(Number(minValue)) ? Number(minValue) : fallback };
+  }
+  // No/invalid mode (settings stored before modes existed): derive it.
+  if (minValue === 0 || minValue === 'manual') return { mode: 'manual', intervalMin: 0 };
+  const n = Number(minValue);
+  if (PRESET_INTERVAL_MINUTES.includes(n)) return { mode: 'preset', intervalMin: n };
+  if (Number.isFinite(n) && n > 0) return { mode: 'custom', intervalMin: clampCustomIntervalMin(n, fallback) };
+  return { mode: 'preset', intervalMin: fallback };
+}
+
+export function intervalSelectValue(mode, intervalMin) {
+  if (mode === 'manual') return 'manual';
+  if (mode === 'custom') return 'custom';
+  return String(intervalMin);
+}
+
 // Per-channel content scope. 'default' follows the global Shorts filter;
 // legacy chShorts values are mapped so old settings keep working.
 export const CH_SCOPE_ORDER = ['default', 'all', 'videos', 'shorts', 'live', 'videos-shorts', 'videos-live', 'shorts-live'];

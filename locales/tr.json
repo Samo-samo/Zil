@@ -102,7 +102,11 @@
       "o15": "15 dakikada bir",
       "o30": "30 dakikada bir",
       "o60": "Saatte bir",
-      "o120": "2 saatte bir"
+      "o120": "2 saatte bir",
+      "manual": "Manuel (otomatik yok)",
+      "custom": "Özel…",
+      "customMinutes": "Özel aralık (dakika)",
+      "customPlaceholder": "örn. 45"
     },
     "mode": {
       "label": "Bildirimler",

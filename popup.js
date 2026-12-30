@@ -1,7 +1,7 @@
 import { lang, getLang } from './modules/localizator.js';
-import { resolveChannelId, resolveChannelCandidates, fetchChannelFeed, normalizeChannels, isShorts, fetchChannelAvatar, scopeOf, scopePool, scopeIncludes, scopeFromBoxes, CH_SCOPE_ORDER, classifyForChannel, matchRuleDetail, compileRulePattern, compareVersions, isNewVideo, toggleRead, markRead, badgeCountForChannel } from './modules/parser.js';
+import { resolveChannelId, resolveChannelCandidates, fetchChannelFeed, normalizeChannels, isShorts, fetchChannelAvatar, scopeOf, scopePool, scopeIncludes, scopeFromBoxes, CH_SCOPE_ORDER, classifyForChannel, matchRuleDetail, compileRulePattern, compareVersions, isNewVideo, toggleRead, markRead, badgeCountForChannel, PRESET_INTERVAL_MINUTES, clampCustomIntervalMin, normalizeIntervalSettings, intervalSelectValue } from './modules/parser.js';
 
-const DEFAULT_SETTINGS = { checkIntervalMin: 15, notifyMode: 'all', skipShorts: false, quiet: { enabled: false, start: 23, end: 7 }, liveMode: 'auto', liveIntervalMin: 30, paused: false };
+const DEFAULT_SETTINGS = { checkIntervalMin: 15, checkIntervalMode: 'preset', notifyMode: 'all', skipShorts: false, quiet: { enabled: false, start: 23, end: 7 }, liveMode: 'auto', liveIntervalMin: 30, liveIntervalMode: 'preset', paused: false };
 const REFRESH_TIMEOUT_MS = 25000;
 
 let selectedLang = '';
@@ -94,6 +94,8 @@ const quietStartSelect = document.getElementById('quietStart');
 const quietEndSelect = document.getElementById('quietEnd');
 const liveModeSelect = document.getElementById('liveMode');
 const liveIntervalSelect = document.getElementById('liveInterval');
+const checkCustomMinInput = document.getElementById('checkCustomMin');
+const liveCustomMinInput = document.getElementById('liveCustomMin');
 const importantBypassToggle = document.getElementById('importantBypass');
 const pauseAllToggle = document.getElementById('pauseAll');
 
@@ -127,7 +129,9 @@ async function loadSettings() {
             // Keep whatever the markup defaults to.
         }
     }
-    if (checkIntervalSelect) checkIntervalSelect.value = String(merged.checkIntervalMin);
+    const checkInterval = normalizeIntervalSettings(merged.checkIntervalMin, merged.checkIntervalMode, 15);
+    if (checkIntervalSelect) checkIntervalSelect.value = intervalSelectValue(checkInterval.mode, checkInterval.intervalMin);
+    if (checkCustomMinInput) checkCustomMinInput.value = String(checkInterval.intervalMin > 0 ? checkInterval.intervalMin : 45);
     if (notifyModeSelect) notifyModeSelect.value = merged.notifyMode;
     if (skipShortsToggle) skipShortsToggle.checked = merged.skipShorts === true;
     const q = (merged.quiet && typeof merged.quiet === 'object') ? merged.quiet : {};
@@ -135,12 +139,32 @@ async function loadSettings() {
     if (quietStartSelect) quietStartSelect.value = String(Number.isInteger(q.start) ? q.start : 23);
     if (quietEndSelect) quietEndSelect.value = String(Number.isInteger(q.end) ? q.end : 7);
     if (liveModeSelect) liveModeSelect.value = ['off', 'auto', 'manual'].includes(merged.liveMode) ? merged.liveMode : 'auto';
-    if (liveIntervalSelect) liveIntervalSelect.value = String([15, 30, 60, 120].includes(merged.liveIntervalMin) ? merged.liveIntervalMin : 30);
+    const liveInterval = normalizeIntervalSettings(merged.liveIntervalMin, merged.liveIntervalMode, 30);
+    if (liveIntervalSelect) liveIntervalSelect.value = intervalSelectValue(liveInterval.mode, liveInterval.intervalMin);
+    if (liveCustomMinInput) liveCustomMinInput.value = String(liveInterval.intervalMin > 0 ? liveInterval.intervalMin : 45);
     if (importantBypassToggle) importantBypassToggle.checked = merged.importantBypassQuiet !== false;
     if (pauseAllToggle) pauseAllToggle.checked = merged.paused === true;
+    updateCheckIntervalState();
     updateLiveIntervalState();
     await renderRules();
     await refreshUpdateStatus();
+}
+
+function intervalFromSelect(select, customInput, fallbackMin) {
+    const value = select ? select.value : '';
+    if (value === 'manual') return { mode: 'manual', intervalMin: 0 };
+    if (value === 'custom') {
+        return { mode: 'custom', intervalMin: clampCustomIntervalMin(customInput ? customInput.value : fallbackMin, fallbackMin) };
+    }
+    const n = Number(value);
+    return { mode: 'preset', intervalMin: PRESET_INTERVAL_MINUTES.includes(n) ? n : fallbackMin };
+}
+
+function updateCheckIntervalState() {
+    const row = document.getElementById('checkCustomRow');
+    const isCustom = !!(checkIntervalSelect && checkIntervalSelect.value === 'custom');
+    if (row) row.hidden = !isCustom;
+    if (checkCustomMinInput) checkCustomMinInput.disabled = !isCustom;
 }
 
 function updateLiveIntervalState() {
@@ -148,11 +172,21 @@ function updateLiveIntervalState() {
     const mode = liveModeSelect ? liveModeSelect.value : 'auto';
     if (row) row.classList.toggle('is-disabled', mode === 'off');
     if (liveIntervalSelect) liveIntervalSelect.disabled = mode === 'off';
+    const customRow = document.getElementById('liveCustomRow');
+    const isCustom = mode !== 'off' && !!(liveIntervalSelect && liveIntervalSelect.value === 'custom');
+    if (customRow) customRow.hidden = !isCustom;
+    if (liveCustomMinInput) liveCustomMinInput.disabled = !isCustom;
 }
 
 async function saveSettings() {
+    const checkInterval = intervalFromSelect(checkIntervalSelect, checkCustomMinInput, 15);
+    const liveInterval = intervalFromSelect(liveIntervalSelect, liveCustomMinInput, 30);
+    // Reflect the clamped custom value so an empty/out-of-range entry is visible.
+    if (checkInterval.mode === 'custom' && checkCustomMinInput) checkCustomMinInput.value = String(checkInterval.intervalMin);
+    if (liveInterval.mode === 'custom' && liveCustomMinInput) liveCustomMinInput.value = String(liveInterval.intervalMin);
     const settings = {
-        checkIntervalMin: Number(checkIntervalSelect ? checkIntervalSelect.value : 15) || 15,
+        checkIntervalMin: checkInterval.intervalMin,
+        checkIntervalMode: checkInterval.mode,
         notifyMode: notifyModeSelect ? notifyModeSelect.value : 'all',
         skipShorts: skipShortsToggle ? skipShortsToggle.checked : false,
         quiet: {
@@ -161,7 +195,8 @@ async function saveSettings() {
             end: quietEndSelect ? Number(quietEndSelect.value) : 7,
         },
         liveMode: liveModeSelect ? liveModeSelect.value : 'auto',
-        liveIntervalMin: liveIntervalSelect ? Number(liveIntervalSelect.value) || 30 : 30,
+        liveIntervalMin: liveInterval.intervalMin,
+        liveIntervalMode: liveInterval.mode,
         importantBypassQuiet: importantBypassToggle ? importantBypassToggle.checked : true,
         paused: pauseAllToggle ? pauseAllToggle.checked : false,
     };
@@ -169,7 +204,11 @@ async function saveSettings() {
     // Background rebuilds the alarm via storage.onChanged.
 }
 
-if (checkIntervalSelect) checkIntervalSelect.addEventListener('change', saveSettings);
+if (checkIntervalSelect) {
+    checkIntervalSelect.addEventListener('change', saveSettings);
+    checkIntervalSelect.addEventListener('change', updateCheckIntervalState);
+}
+if (checkCustomMinInput) checkCustomMinInput.addEventListener('change', saveSettings);
 if (notifyModeSelect) notifyModeSelect.addEventListener('change', saveSettings);
 if (skipShortsToggle) skipShortsToggle.addEventListener('change', saveSettings);
 if (quietEnableToggle) quietEnableToggle.addEventListener('change', saveSettings);
@@ -180,7 +219,11 @@ if (liveModeSelect) {
     liveModeSelect.addEventListener('change', updateLiveIntervalState);
 }
 if (pauseAllToggle) pauseAllToggle.addEventListener('change', saveSettings);
-if (liveIntervalSelect) liveIntervalSelect.addEventListener('change', saveSettings);
+if (liveIntervalSelect) {
+    liveIntervalSelect.addEventListener('change', saveSettings);
+    liveIntervalSelect.addEventListener('change', updateLiveIntervalState);
+}
+if (liveCustomMinInput) liveCustomMinInput.addEventListener('change', saveSettings);
 if (importantBypassToggle) importantBypassToggle.addEventListener('change', saveSettings);
 
 function ruleActionLabel(action) {
@@ -1197,8 +1240,10 @@ async function buildDebugReport(channelId) {
         },
         settings: {
             liveMode: settings.liveMode || 'auto',
-            liveIntervalMin: settings.liveIntervalMin || 30,
-            checkIntervalMin: settings.checkIntervalMin || 15,
+            liveIntervalMin: settings.liveIntervalMin ?? 30,
+            liveIntervalMode: settings.liveIntervalMode || 'preset',
+            checkIntervalMin: settings.checkIntervalMin ?? 15,
+            checkIntervalMode: settings.checkIntervalMode || 'preset',
             notifyMode: settings.notifyMode || 'all',
         },
     }, null, 2);

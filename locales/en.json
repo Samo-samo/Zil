@@ -102,7 +102,11 @@
       "o15": "Every 15 minutes",
       "o30": "Every 30 minutes",
       "o60": "Every hour",
-      "o120": "Every 2 hours"
+      "o120": "Every 2 hours",
+      "manual": "Manual (no auto-check)",
+      "custom": "Custom…",
+      "customMinutes": "Custom interval (minutes)",
+      "customPlaceholder": "e.g. 45"
     },
     "mode": {
       "label": "Notifications",

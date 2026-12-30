@@ -1,4 +1,4 @@
-import { fetchChannelFeed, normalizeChannels, scopeOf, scopePool, scopeAllowsLive, isQuietNow, fetchLiveVideoId, verifyLiveVideo, fetchChannelAvatar, classifyForChannel, compareVersions, isNewVideo, decideVideoUpdate, countActualUnread, toggleRead, markRead, badgeCountForChannel, effectiveMode } from './modules/parser.js';
+import { fetchChannelFeed, normalizeChannels, scopeOf, scopePool, scopeAllowsLive, isQuietNow, fetchLiveVideoId, verifyLiveVideo, fetchChannelAvatar, classifyForChannel, compareVersions, isNewVideo, decideVideoUpdate, countActualUnread, toggleRead, markRead, badgeCountForChannel, effectiveMode, normalizeIntervalSettings } from './modules/parser.js';
 
 const ALARM_NAME = 'checkYouTubeRSS';
 const VERSION_ALARM_NAME = 'zilVersionCheck';
@@ -20,7 +20,7 @@ async function migrateOnce() {
   await updateBadge();
 }
 
-export const DEFAULT_SETTINGS = { checkIntervalMin: 15, notifyMode: 'all', skipShorts: false, quiet: { enabled: false, start: 23, end: 7 }, liveMode: 'auto', liveIntervalMin: 30, paused: false };
+export const DEFAULT_SETTINGS = { checkIntervalMin: 15, checkIntervalMode: 'preset', notifyMode: 'all', skipShorts: false, quiet: { enabled: false, start: 23, end: 7 }, liveMode: 'auto', liveIntervalMin: 30, liveIntervalMode: 'preset', paused: false };
 // notifyMode: 'all' (notification + badge) | 'badge' (badge only) | 'off'
 // liveMode: 'off' (no live checks at all) | 'auto' (all channels unless chLive==='off') | 'manual' (only chLive==='on')
 
@@ -38,14 +38,19 @@ async function getChannels() {
 async function getSettings() {
   const { settings = {} } = await chrome.storage.local.get(['settings']);
   const merged = { ...DEFAULT_SETTINGS, ...settings };
-  if (![15, 30, 60, 120].includes(merged.checkIntervalMin)) merged.checkIntervalMin = 15;
+  // 0 = manual (no auto-check); custom = user-entered minutes (1-1440).
+  const checkInterval = normalizeIntervalSettings(merged.checkIntervalMin, merged.checkIntervalMode, 15);
+  merged.checkIntervalMode = checkInterval.mode;
+  merged.checkIntervalMin = checkInterval.intervalMin;
   if (!['all', 'badge', 'off'].includes(merged.notifyMode)) merged.notifyMode = 'all';
   merged.skipShorts = merged.skipShorts === true;
   merged.paused = merged.paused === true;
   merged.rules = Array.isArray(merged.rules) ? merged.rules : [];
   merged.importantBypassQuiet = merged.importantBypassQuiet !== false;
   if (!['off', 'auto', 'manual'].includes(merged.liveMode)) merged.liveMode = 'auto';
-  if (![15, 30, 60, 120].includes(merged.liveIntervalMin)) merged.liveIntervalMin = 30;
+  const liveInterval = normalizeIntervalSettings(merged.liveIntervalMin, merged.liveIntervalMode, 30);
+  merged.liveIntervalMode = liveInterval.mode;
+  merged.liveIntervalMin = liveInterval.intervalMin;
   const q = (merged.quiet && typeof merged.quiet === 'object') ? merged.quiet : {};
   merged.quiet = {
     enabled: q.enabled === true,
@@ -57,9 +62,14 @@ async function getSettings() {
 
 async function ensureAlarm() {
   const { checkIntervalMin } = await getSettings();
-  const alarm = await chrome.alarms.get(ALARM_NAME);
-  if (!alarm || Math.round(alarm.periodInMinutes) !== checkIntervalMin) {
-    await chrome.alarms.create(ALARM_NAME, { periodInMinutes: checkIntervalMin });
+  if (!checkIntervalMin) {
+    // Manual: no auto-check alarm at all (refresh button still works).
+    await chrome.alarms.clear(ALARM_NAME);
+  } else {
+    const alarm = await chrome.alarms.get(ALARM_NAME);
+    if (!alarm || Math.round(alarm.periodInMinutes) !== checkIntervalMin) {
+      await chrome.alarms.create(ALARM_NAME, { periodInMinutes: checkIntervalMin });
+    }
   }
   const versionAlarm = await chrome.alarms.get(VERSION_ALARM_NAME);
   if (!versionAlarm) {
@@ -76,7 +86,8 @@ chrome.runtime.onInstalled.addListener(async () => {
 chrome.runtime.onStartup.addListener(async () => {
   await migrateOnce();
   await ensureAlarm();
-  checkNewVideos();
+  const { checkIntervalMin } = await getSettings();
+  if (checkIntervalMin) checkNewVideos();
   checkForUpdates();
 });
 
@@ -308,6 +319,11 @@ async function notifyNewVideo(channel, video, important = false) {
 async function applyLiveCheck(base, live, notifyMode, now, quietActive = false, force = false, rules = [], importantBypassQuiet = true) {
   if (live.mode === 'off') {
     return { next: { ...base, isLive: false, liveVideoId: null }, counted: false, notified: false };
+  }
+  // Manual live interval (0): never auto-probe; manual per-channel probes
+  // (force) still run.
+  if (!force && !live.intervalMin) {
+    return { next: { ...base }, counted: false, notified: false, throttled: true };
   }
   if (!force && base.liveCheckedAt && Date.parse(now) - new Date(base.liveCheckedAt).getTime() < live.intervalMin * 60000) {
     return { next: { ...base }, counted: false, notified: false, throttled: true };
